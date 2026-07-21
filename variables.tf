@@ -480,6 +480,28 @@ variable "x_frame_option" {
 #-------------------------------------------------------------------------------
 # SPA Routing Variables
 #-------------------------------------------------------------------------------
+variable "primary_host" {
+  description = <<DESC
+Canonical hostname for this distribution. When set, any request arriving on a
+different alias is 301-redirected to this host, preserving the request path and
+query string.
+
+A distribution serves every entry in `aliases` directly, so by default the apex
+and www hostnames both return 200 with identical content. Search engines treat
+that as two sites with duplicate content and split ranking signals between them.
+Setting this consolidates them onto one hostname.
+
+Must be one of `aliases`. Leave empty (the default) to keep serving every alias
+directly.
+
+Example:
+  aliases      = ["example.com", "www.example.com"]
+  primary_host = "example.com"   # www.example.com now 301s to example.com
+DESC
+  type        = string
+  default     = ""
+}
+
 variable "enable_spa_routing" {
   description = <<DESC
 When true, attaches a CloudFront Function (viewer-request) that rewrites
