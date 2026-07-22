@@ -9,3 +9,8 @@
 
 # Terraform plan
 *.tfplan
+
+# Local state from running terraform validate/console in the module dir.
+# State can contain secrets and must never be committed.
+*.tfstate
+*.tfstate.*

@@ -27,12 +27,17 @@ locals {
 
   # This line now checks if the user provided an alias list.
   # If they did, it uses their list. If not, it creates the default two.
-  aliases               = var.aliases != null ? var.aliases : [local.fqdn, "www.${local.fqdn}"]
-  bucket                = var.s3_bucket_name
-  name_iam_role         = "${local.fqdn}-role"
-  name_iam_policy_read  = "${local.fqdn}-role-read-policy"
-  name_iam_policy_write = "${local.fqdn}-role-write-policy"
-  resource_name         = replace(local.fqdn, ".", "-")
+  aliases = var.aliases != null ? var.aliases : [local.fqdn, "www.${local.fqdn}"]
+  bucket  = var.s3_bucket_name
+
+  # A single viewer-request function carries both the canonical host redirect
+  # and the SPA rewrite, because CloudFront allows only one function per event
+  # type on a cache behavior. Attach it when either feature is enabled.
+  enable_viewer_request_function = var.enable_spa_routing || var.primary_host != ""
+  name_iam_role                  = "${local.fqdn}-role"
+  name_iam_policy_read           = "${local.fqdn}-role-read-policy"
+  name_iam_policy_write          = "${local.fqdn}-role-write-policy"
+  resource_name                  = replace(local.fqdn, ".", "-")
 }
 
 #-------------------------------------------------------------------------------
@@ -65,12 +70,17 @@ resource "random_string" "external_id" {
 # CloudFront Function — SPA directory-index routing (optional)
 #-------------------------------------------------------------------------------
 resource "aws_cloudfront_function" "spa_routing" {
-  count   = var.enable_spa_routing ? 1 : 0
+  count   = local.enable_viewer_request_function ? 1 : 0
   name    = "${local.resource_name}-spa-routing"
   runtime = "cloudfront-js-1.0"
-  comment = "Rewrite directory requests to index.html for SPA/static-site routing"
+  comment = "Canonical host redirect and/or SPA directory-index rewrite"
   publish = true
-  code    = file("${path.module}/functions/spa-routing.js")
+  code = templatefile("${path.module}/functions/viewer-request.js.tftpl", {
+    # Compared case-insensitively against the Host header, so normalise here
+    # rather than paying for a toLowerCase() on every request.
+    primary_host       = lower(var.primary_host)
+    enable_spa_routing = var.enable_spa_routing
+  })
 }
 
 #-------------------------------------------------------------------------------
@@ -146,7 +156,7 @@ resource "aws_cloudfront_distribution" "cloudfront" {
     }
 
     dynamic "function_association" {
-      for_each = var.enable_spa_routing ? [1] : []
+      for_each = local.enable_viewer_request_function ? [1] : []
       content {
         event_type   = "viewer-request"
         function_arn = aws_cloudfront_function.spa_routing[0].arn

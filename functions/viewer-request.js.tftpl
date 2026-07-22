@@ -1,0 +1,80 @@
+// Rendered by the terraform-aws-cloudfront module from
+// functions/viewer-request.js.tftpl. Do not edit the published function in
+// the console — changes are overwritten on the next apply.
+//
+// Two independent behaviours, applied in this order:
+//
+//   1. Canonical host redirect (var.primary_host). A distribution normally
+//      serves every alias directly, so apex and www both return 200 with
+//      identical content. Search engines treat that as two sites with
+//      duplicate content and split ranking signals between them. When
+//      primary_host is set, requests arriving on any other alias are
+//      301-redirected to it.
+//
+//      The path and query string are preserved. Query strings matter:
+//      campaign traffic carries utm_* parameters, and dropping them on
+//      redirect silently breaks attribution.
+//
+//   2. SPA directory-index rewrite (var.enable_spa_routing). Directory-style
+//      URLs are rewritten to their index.html object so static-site output
+//      resolves from S3. Requests that already include a file extension are
+//      passed through unchanged.
+//
+// The redirect deliberately runs first, so the visitor is sent to the URL
+// they actually requested rather than a rewritten /index.html.
+
+function handler(event) {
+    var request = event.request;
+
+%{ if primary_host != "" ~}
+    var primaryHost = '${primary_host}';
+    var hostHeader = request.headers.host;
+    var host = hostHeader ? hostHeader.value.toLowerCase() : '';
+
+    if (host && host !== primaryHost) {
+        var queryString = '';
+        var keys = Object.keys(request.querystring);
+
+        if (keys.length > 0) {
+            var parts = [];
+            for (var i = 0; i < keys.length; i++) {
+                var key = keys[i];
+                var entry = request.querystring[key];
+
+                // Repeated parameters (?a=1&a=2) arrive as multiValue.
+                if (entry.multiValue) {
+                    for (var j = 0; j < entry.multiValue.length; j++) {
+                        var multi = entry.multiValue[j].value;
+                        parts.push(multi ? key + '=' + multi : key);
+                    }
+                } else {
+                    parts.push(entry.value ? key + '=' + entry.value : key);
+                }
+            }
+            queryString = '?' + parts.join('&');
+        }
+
+        return {
+            statusCode: 301,
+            statusDescription: 'Moved Permanently',
+            headers: {
+                location: {
+                    value: 'https://' + primaryHost + request.uri + queryString
+                }
+            }
+        };
+    }
+
+%{ endif ~}
+%{ if enable_spa_routing ~}
+    var uri = request.uri;
+
+    if (uri.endsWith('/')) {
+        request.uri += 'index.html';
+    } else if (!uri.split('/').pop().includes('.')) {
+        request.uri += '/index.html';
+    }
+
+%{ endif ~}
+    return request;
+}

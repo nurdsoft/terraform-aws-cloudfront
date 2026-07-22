@@ -82,6 +82,40 @@ module "cdn-no-dns" {
 # -> No Route53 A records created (manage DNS manually)
 ```
 
+## Canonical host redirect
+
+A distribution serves every entry in `aliases` directly. With the default
+aliases that means both `example.com` and `www.example.com` return `200` with
+byte-identical content, and neither points at the other. Search engines treat
+that as two sites with duplicate content and split ranking signals between
+them.
+
+Set `primary_host` to consolidate onto one hostname:
+
+```hcl
+module "cdn" {
+  source  = "nurdsoft/cloudfront/aws"
+  version = "~> 1.5"
+
+  name         = "example.com"
+  aliases      = ["example.com", "www.example.com"]
+  primary_host = "example.com"
+}
+# -> www.example.com/pricing?utm_source=x
+#    301 -> https://example.com/pricing?utm_source=x
+```
+
+The request path and query string are preserved. Query strings matter here:
+campaign traffic carries `utm_*` parameters, and dropping them on redirect
+silently breaks attribution.
+
+`primary_host` defaults to `""`, which keeps the previous behaviour of serving
+every alias directly. It composes with `enable_spa_routing` — both are carried
+by a single viewer-request function, because CloudFront allows only one
+function per event type on a cache behavior. The redirect is evaluated first,
+so visitors land on the URL they requested rather than a rewritten
+`/index.html`.
+
 ## Route53 DNS Records
 
 By default, the module automatically creates Route53 A and  alias records for all CloudFront aliases. This means your domain will immediately resolve to the CloudFront distribution after deployment.
